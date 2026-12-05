@@ -441,6 +441,7 @@ def _write_videofile_with_codec_fallback(
     生成任务不能因为高级编码器不可用而整体失败，所以这里把回退集中处理。
     """
     kwargs.setdefault("ffmpeg_params", _BT709_FFMPEG_PARAMS)
+    kwargs.setdefault("preset", "ultrafast")
     if atomic_output:
         # Final videos can be downloaded by path while they are being rendered.
         # Keep both failed encodes and in-progress writes away from that path.
@@ -1109,6 +1110,69 @@ def combine_videos(
         source_clip = None
         clip = None
         clip_file = None
+        if (
+            normalized_clip_speed == 1.0
+            and getattr(fit_mode, "value", fit_mode) == "cover"
+            and (
+                transition_value is None
+                or str(transition_value).lower() in ("none", "")
+            )
+        ):
+            try:
+                sub_duration = min(
+                    max_clip_duration,
+                    subclipped_item.end_time - subclipped_item.start_time,
+                )
+                with tempfile.NamedTemporaryFile(
+                    dir=output_dir or ".",
+                    prefix="temp-clip-",
+                    suffix=".mp4",
+                    delete=False,
+                ) as temporary_clip:
+                    clip_file = temporary_clip.name
+                cmd = [
+                    utils.get_ffmpeg_binary(),
+                    "-y",
+                    "-ss",
+                    str(subclipped_item.start_time),
+                    "-t",
+                    str(sub_duration),
+                    "-i",
+                    subclipped_item.file_path,
+                    "-vf",
+                    f"scale={video_width}:{video_height}:force_original_aspect_ratio=increase,crop={video_width}:{video_height},{_BT709_VIDEO_FILTER}",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-crf",
+                    "20",
+                    "-an",
+                    clip_file,
+                ]
+                res = subprocess.run(cmd, capture_output=True, timeout=120)
+                if (
+                    res.returncode == 0
+                    and os.path.exists(clip_file)
+                    and os.path.getsize(clip_file) > 0
+                ):
+                    return SubClippedVideoClip(
+                        file_path=clip_file,
+                        duration=sub_duration,
+                        width=video_width,
+                        height=video_height,
+                        source_file_path=subclipped_item.source_file_path,
+                    )
+            except Exception as direct_err:
+                logger.warning(
+                    f"native ffmpeg subclip failed, falling back to moviepy: {direct_err}"
+                )
+                if clip_file and os.path.exists(clip_file):
+                    try:
+                        os.remove(clip_file)
+                    except OSError:
+                        pass
+                clip_file = None
         try:
             logger.debug(
                 f"processing clip {index + 1}: {subclipped_item.width}x{subclipped_item.height}, "
@@ -1883,7 +1947,7 @@ def generate_video(
         if params.subtitle_position == "bottom":
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
         elif params.subtitle_position == "top":
-            _clip = _clip.with_position(("center", video_height * 0.05))
+            _clip = _clip.with_position(("center", video_height * 0.10))
         elif params.subtitle_position in ("two_thirds_bottom", "two_thirds", "2/3_bottom"):
             # 2/3 from the bottom = 1/3 from the top: y = (video_height - _clip.h) * (1/3)
             y_two_thirds = (video_height - _clip.h) / 3.0
