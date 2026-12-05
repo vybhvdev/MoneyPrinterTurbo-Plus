@@ -1,6 +1,8 @@
 <div align="center">
 
-# MoneyPrinterTurbo 💸
+# MoneyPrinterTurbo-Plus 💸
+
+> **Fork Enhancements:** See [MONEYPRINTERTURBO_PLUS.md](MONEYPRINTERTURBO_PLUS.md) for Termux/Android compatibility fixes, FFmpeg subclip fast-paths, 720p auto-downscaling, and `studio/` automation runners.
 
 ### 一站式 AI 短视频生成工具
 
