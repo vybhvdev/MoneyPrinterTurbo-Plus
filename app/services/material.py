@@ -7,6 +7,7 @@ import math
 import operator
 import os
 import random
+import subprocess
 import tempfile
 import threading
 import time
@@ -752,6 +753,9 @@ def search_videos_coverr(
                 or not mp4_download_url
             ):
                 continue
+            if "/1080p.mp4" in mp4_download_url:
+                # Prefer 720p stream on Coverr CDN to optimize download speed and conserve disk/RAM
+                mp4_download_url = mp4_download_url.replace("/1080p.mp4", "/720p.mp4")
             if aspect != VideoAspect.square and not _matches_video_aspect(
                 v.get("max_width"),
                 v.get("max_height"),
@@ -1445,6 +1449,63 @@ def save_video(
         generation_progress.verifying()
         if not _is_valid_video_file(temp_path):
             return ""
+
+        try:
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "csv=s=x:p=0",
+                    temp_path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if probe.returncode == 0 and probe.stdout.strip():
+                dims = probe.stdout.strip().split("\n")[0].split("x")
+                if len(dims) == 2:
+                    cw, ch = int(dims[0]), int(dims[1])
+                    if max(cw, ch) > 1920:
+                        scaled_tmp = temp_path + ".scaled.mp4"
+                        vf_expr = (
+                            "scale=1920:-2" if cw >= ch else "scale=-2:1920"
+                        )
+                        res = subprocess.run(
+                            [
+                                "ffmpeg",
+                                "-y",
+                                "-i",
+                                temp_path,
+                                "-vf",
+                                vf_expr,
+                                "-c:v",
+                                "libx264",
+                                "-preset",
+                                "ultrafast",
+                                "-crf",
+                                "20",
+                                "-c:a",
+                                "copy",
+                                scaled_tmp,
+                            ],
+                            capture_output=True,
+                            timeout=180,
+                        )
+                        if (
+                            res.returncode == 0
+                            and os.path.exists(scaled_tmp)
+                            and os.path.getsize(scaled_tmp) > 0
+                        ):
+                            os.replace(scaled_tmp, temp_path)
+        except Exception as norm_err:
+            logger.warning(f"Failed to auto-downscale clip: {norm_err}")
 
         os.replace(temp_path, video_path)
         temp_path = ""
