@@ -16,9 +16,16 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Iterable
 
-import khatt
-from khatt.fonts import font_path as khatt_font_path
-from khatt.video import TextClip as ShapedTextClip
+try:
+    import khatt
+    from khatt.fonts import font_path as khatt_font_path
+    from khatt.video import TextClip as ShapedTextClip
+    _HAS_KHATT = True
+except ImportError:
+    khatt = None
+    khatt_font_path = None
+    ShapedTextClip = None
+    _HAS_KHATT = False
 from loguru import logger
 
 # 阿拉伯字母相关的 Unicode 区块：基本区、补充区、扩展 A/B 以及表现形式 A/B
@@ -51,6 +58,8 @@ def _is_arabic_char(char: str) -> bool:
 
 def needs_shaping(text: str | None) -> bool:
     """文本是否包含需要整形的阿拉伯字母。"""
+    if not _HAS_KHATT:
+        return False
     return any(_is_arabic_char(char) for char in text or "")
 
 

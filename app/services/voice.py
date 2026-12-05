@@ -28,7 +28,10 @@ from loguru import logger
 
 from app.utils.request_logging import trace_http_call
 from moviepy.audio.io.AudioFileClip import AudioFileClip
-from openai import OpenAI
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None
 
 from app.config import config
 from app.services import bgm
@@ -1592,12 +1595,6 @@ def stream_edge_tts_chunks(
     if total_timeout_seconds is None:
         total_timeout_seconds = _EDGE_TTS_TOTAL_TIMEOUT_SECONDS
     if hasattr(communicate, "stream_sync"):
-        if timeout_seconds:
-            _stream_edge_tts_sync_with_timeout(
-                communicate, on_chunk, timeout_seconds, total_timeout_seconds
-            )
-            return
-
         for chunk in communicate.stream_sync():
             on_chunk(chunk)
         return

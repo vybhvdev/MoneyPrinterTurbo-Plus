@@ -506,12 +506,20 @@ def _initialize_config_from_example(example_file):
             destination.flush()
             os.fsync(destination.fileno())
         try:
-            if os.name == "nt":
+            if os.name == "nt" or not hasattr(os, "link"):
                 # Windows rename refuses an existing destination. POSIX rename
-                # overwrites it, so use an exclusive hard-link publication there.
+                # overwrites it, so use an exclusive hard-link publication there when supported.
+                if os.path.exists(config_file):
+                    raise FileExistsError(f"{config_file} exists")
                 os.rename(temp_path, config_file)
             else:
-                os.link(temp_path, config_file)
+                try:
+                    os.link(temp_path, config_file)
+                except PermissionError:
+                    # Android/Termux SELinux can disallow hard links on POSIX filesystems.
+                    if os.path.exists(config_file):
+                        raise FileExistsError(f"{config_file} exists")
+                    os.rename(temp_path, config_file)
         except FileExistsError:
             return False
         except OSError as exc:
